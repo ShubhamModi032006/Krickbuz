@@ -5,7 +5,7 @@ export type Role = z.infer<typeof RoleSchema>;
 
 export const SignupBodySchema = z.object({
   email: z.string().trim().email(),
-  password: z.string().min(6).max(128),
+  password: z.string().min(8).max(128),
   name: z.string().trim().min(1).max(80),
 });
 export type SignupBody = z.infer<typeof SignupBodySchema>;

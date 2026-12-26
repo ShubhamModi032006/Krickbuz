@@ -12,6 +12,7 @@ import { MatchRunner } from './engine/runner.js';
 import { InMemoryRateLimiter, RedisRateLimiter, type RateLimiter } from './middleware/rateLimit.js';
 import { InMemoryBus, RedisBus, type Bus } from './realtime/bus.js';
 import { PredictionService } from './services/predictions.js';
+import { createPushSender, PushService } from './services/push.js';
 
 async function main(): Promise<void> {
   const envCandidates = [
@@ -50,6 +51,7 @@ async function main(): Promise<void> {
   const predictionService = new PredictionService(mongo);
   const summaryService = new SummaryService(mongo, bus, llm.commentary, config.LLM_TIMEOUT_MS);
   const commentaryQueue = new CommentaryQueue(mongo, bus, llm.commentary, config.LLM_TIMEOUT_MS);
+  const pushService = new PushService(mongo, createPushSender(config));
   const runner = new MatchRunner(mongo, {
     intervalMs: config.SIM_INTERVAL_MS,
     instanceId: config.INSTANCE_ID,
@@ -58,12 +60,14 @@ async function main(): Promise<void> {
     predictionService,
     commentaryQueue,
     summaryService,
+    pushService,
   });
 
   const { app } = await buildAppWithHub({
     config,
     mongo,
     bus,
+    redisClient,
     runner,
     predictionService,
     rateLimiter,
@@ -75,7 +79,12 @@ async function main(): Promise<void> {
     app.log.info(`MatchRunner started (interval: ${config.SIM_INTERVAL_MS}ms)`);
   }
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     app.log.info('Shutting down gracefully...');
     await runner.stop();
     await app.close();

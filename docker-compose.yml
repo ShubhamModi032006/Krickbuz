@@ -24,14 +24,14 @@ services:
   api-1:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: Dockerfile
     environment:
-      NODE_ENV: development
+      NODE_ENV: production
       PORT: 4000
       INSTANCE_ID: api-1
       MONGO_URI: mongodb://mongo:27017/krikbuzz
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-prod-123456}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-32chars!!}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.live}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMeAdmin123!}
@@ -44,14 +44,14 @@ services:
   api-2:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: Dockerfile
     environment:
-      NODE_ENV: development
+      NODE_ENV: production
       PORT: 4000
       INSTANCE_ID: api-2
       MONGO_URI: mongodb://mongo:27017/krikbuzz
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-prod-123456}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-32chars!!}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.live}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMeAdmin123!}

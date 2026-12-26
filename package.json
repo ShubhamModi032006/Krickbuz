@@ -12,7 +12,9 @@
     "build": "npm run build --workspaces --if-present",
     "lint": "eslint packages apps scripts --ext .ts,.tsx",
     "loadtest": "tsx scripts/loadtest.ts",
+    "smoke": "tsx scripts/contract-smoke.ts",
     "ask-eval": "tsx scripts/ask-eval.ts",
+    "vapid": "tsx scripts/vapid.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
   },

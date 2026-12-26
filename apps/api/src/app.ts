@@ -1,8 +1,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
 import { ZodError } from 'zod';
 import { AskService } from './ai/ask.js';
 import { CommentaryQueue } from './ai/commentary.js';
@@ -21,13 +24,16 @@ import { registerChatRoutes } from './routes/chat.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMatchRoutes } from './routes/matches.js';
 import { registerPredictionRoutes } from './routes/predictions.js';
+import { registerPushRoutes } from './routes/push.js';
 import { registerSummaryRoutes } from './routes/summaries.js';
 import { PredictionService } from './services/predictions.js';
+import { createPushSender, PushService } from './services/push.js';
 
 export interface BuildAppOptions {
   config: AppConfig;
   mongo: MongoContext;
   bus?: Bus;
+  redisClient?: Redis;
   runner?: MatchRunner;
   predictionService?: PredictionService;
   rateLimiter?: RateLimiter;
@@ -49,8 +55,49 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 }
 
 export async function buildAppWithHub(options: BuildAppOptions): Promise<BuiltApp> {
+  const enableLogger = options.logger ?? options.config.NODE_ENV !== 'test';
   const app = Fastify({
-    logger: options.logger ?? options.config.NODE_ENV !== 'test',
+    trustProxy: true,
+    bodyLimit: 16 * 1024,
+    logger: enableLogger
+      ? {
+          level: 'info',
+          redact: {
+            paths: [
+              'req.headers.authorization',
+              'req.headers.cookie',
+              'res.headers["set-cookie"]',
+              '*.password',
+              '*.passwordHash',
+              '*.token',
+              '*.text',
+            ],
+            censor: '[REDACTED]',
+          },
+        }
+      : false,
+  });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        fontSrc: ["'self'", 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'", 'ws:', 'wss:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  });
+
+  await app.register(cors, {
+    origin: options.config.CORS_ORIGINS.length > 0 ? options.config.CORS_ORIGINS : false,
+    credentials: true,
   });
 
   const bus = options.bus ?? new InMemoryBus();
@@ -72,6 +119,7 @@ export async function buildAppWithHub(options: BuildAppOptions): Promise<BuiltAp
     llm.commentary,
     options.config.LLM_TIMEOUT_MS
   );
+  const pushService = new PushService(options.mongo, createPushSender(options.config));
 
   const runner =
     options.runner ??
@@ -82,6 +130,7 @@ export async function buildAppWithHub(options: BuildAppOptions): Promise<BuiltAp
       predictionService,
       commentaryQueue,
       summaryService,
+      pushService,
     });
 
   await runner.ensureDemoMatch();
@@ -92,6 +141,7 @@ export async function buildAppWithHub(options: BuildAppOptions): Promise<BuiltAp
     mongo: options.mongo,
     bus,
     jwtSecret: options.config.JWT_SECRET,
+    wsMaxPerIp: options.config.WS_MAX_PER_IP,
   });
 
   app.setErrorHandler((error, _request, reply) => {
@@ -139,13 +189,14 @@ export async function buildAppWithHub(options: BuildAppOptions): Promise<BuiltAp
     };
   });
 
-  await registerHealthRoutes(app);
-  await registerAuthRoutes(app, options.mongo, options.config);
+  await registerHealthRoutes(app, options.mongo, options.redisClient);
+  await registerAuthRoutes(app, options.mongo, options.config, rateLimiter);
   await registerMatchRoutes(app, options.mongo, options.config, runner);
   await registerPredictionRoutes(app, options.config, predictionService);
   await registerChatRoutes(app, options.mongo, options.config, bus, rateLimiter, moderation);
   await registerAskRoutes(app, options.mongo, options.config, rateLimiter, askService);
   await registerSummaryRoutes(app, options.mongo);
+  await registerPushRoutes(app, options.mongo, options.config);
 
   // Serve built web client in production (or when dist exists outside tests)
   if (options.config.NODE_ENV !== 'test') {

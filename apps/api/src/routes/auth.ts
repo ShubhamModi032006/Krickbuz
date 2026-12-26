@@ -5,19 +5,38 @@ import { LoginBodySchema, SignupBodySchema } from '@krikbuzz/shared';
 import type { AppConfig } from '../config.js';
 import type { MongoContext } from '../db/mongo.js';
 import { createRequireAuth, requireRole, signAuthToken } from '../middleware/auth.js';
+import type { RateLimiter } from '../middleware/rateLimit.js';
 
 const BCRYPT_ROUNDS = 10;
+const AUTH_RATE_LIMIT = 10;
+const AUTH_RATE_WINDOW_MS = 60_000;
 
 export async function registerAuthRoutes(
   app: FastifyInstance,
   mongo: MongoContext,
-  config: AppConfig
+  config: AppConfig,
+  rateLimiter?: RateLimiter
 ): Promise<void> {
   const requireAuth = createRequireAuth(config.JWT_SECRET);
 
   app.post('/api/auth/signup', async (request, reply) => {
     const body = SignupBodySchema.parse(request.body);
     const email = body.email.toLowerCase();
+
+    if (rateLimiter) {
+      const rl = await rateLimiter.consume(
+        `auth:signup:${request.ip}:${email}`,
+        AUTH_RATE_LIMIT,
+        AUTH_RATE_WINDOW_MS
+      );
+      if (!rl.allowed) {
+        reply.header('Retry-After', String(Math.ceil(rl.retryAfterMs / 1000)));
+        return reply.status(429).send({
+          error: 'RATE_LIMITED',
+          retryAfterMs: rl.retryAfterMs,
+        });
+      }
+    }
 
     const existing = await mongo.users.findOne({ email });
     if (existing) {
@@ -73,6 +92,21 @@ export async function registerAuthRoutes(
   app.post('/api/auth/login', async (request, reply) => {
     const body = LoginBodySchema.parse(request.body);
     const email = body.email.toLowerCase();
+
+    if (rateLimiter) {
+      const rl = await rateLimiter.consume(
+        `auth:login:${request.ip}:${email}`,
+        AUTH_RATE_LIMIT,
+        AUTH_RATE_WINDOW_MS
+      );
+      if (!rl.allowed) {
+        reply.header('Retry-After', String(Math.ceil(rl.retryAfterMs / 1000)));
+        return reply.status(429).send({
+          error: 'RATE_LIMITED',
+          retryAfterMs: rl.retryAfterMs,
+        });
+      }
+    }
 
     const user = await mongo.users.findOne({ email });
     if (!user) {

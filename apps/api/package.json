@@ -11,6 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
     "@fastify/static": "^8.0.2",
     "@krikbuzz/shared": "*",
     "bcrypt": "^5.1.1",
@@ -18,6 +20,7 @@
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.2",
     "mongodb": "^6.11.0",
+    "web-push": "^4.0.0",
     "ws": "^8.18.0",
     "zod": "^3.24.1"
   },
@@ -25,6 +28,7 @@
     "@types/bcrypt": "^5.0.2",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/supertest": "^6.0.2",
+    "@types/web-push": "^3.6.4",
     "@types/ws": "^8.5.13",
     "mongodb-memory-server": "^10.1.2",
     "supertest": "^7.0.0",

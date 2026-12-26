@@ -17,12 +17,15 @@ import {
 const RING_BUFFER_CAPACITY = 500;
 const MONGO_CHUNK_SIZE = 500;
 const MAX_BUFFERED_BYTES = 1024 * 1024; // 1 MB
+const WS_MAX_PAYLOAD_BYTES = 1024; // 1 KB
+const DEFAULT_WS_MAX_PER_IP = 200;
 const HEARTBEAT_INTERVAL_MS = 15000;
 const PONG_TIMEOUT_MS = 10000;
 
 interface ClientState {
   ws: WebSocket;
   matchId: string;
+  ip: string;
   authUser?: AuthUser;
   mode: 'buffering' | 'live';
   buffer: Ball[];
@@ -39,6 +42,7 @@ export interface WebSocketHubOptions {
   jwtSecret: string;
   heartbeatIntervalMs?: number;
   pongTimeoutMs?: number;
+  wsMaxPerIp?: number;
 }
 
 export class WebSocketHub {
@@ -48,8 +52,10 @@ export class WebSocketHub {
   private readonly jwtSecret: string;
   private readonly heartbeatIntervalMs: number;
   private readonly pongTimeoutMs: number;
+  private readonly wsMaxPerIp: number;
 
   private readonly matchSockets = new Map<string, Set<ClientState>>();
+  private readonly ipConnections = new Map<string, number>();
   private readonly busUnsubs = new Map<string, BusUnsubscribe>();
   private readonly subscribing = new Map<string, Promise<void>>();
   private readonly ringBuffers = new Map<string, Ball[]>();
@@ -63,8 +69,9 @@ export class WebSocketHub {
     this.jwtSecret = options.jwtSecret;
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
     this.pongTimeoutMs = options.pongTimeoutMs ?? PONG_TIMEOUT_MS;
+    this.wsMaxPerIp = options.wsMaxPerIp ?? DEFAULT_WS_MAX_PER_IP;
 
-    this.wss = new WebSocketServer({ noServer: true });
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD_BYTES });
 
     options.server.on('upgrade', (request, socket, head) => {
       const url = new URL(request.url ?? '/', 'http://localhost');
@@ -302,11 +309,23 @@ export class WebSocketHub {
 
   private async handleConnection(
     ws: WebSocket,
-    _request: IncomingMessage,
+    request: IncomingMessage,
     url: URL
   ): Promise<void> {
     if (this.closed) {
       ws.close(1001, 'Server shutting down');
+      return;
+    }
+
+    const forwardedFor = request.headers['x-forwarded-for'];
+    const rawIp =
+      typeof forwardedFor === 'string' && forwardedFor.length > 0
+        ? forwardedFor.split(',')[0]!.trim()
+        : request.socket.remoteAddress ?? 'unknown';
+
+    const currentIpCount = this.ipConnections.get(rawIp) ?? 0;
+    if (currentIpCount >= this.wsMaxPerIp) {
+      ws.close(1008, 'Too many connections from this IP');
       return;
     }
 
@@ -319,6 +338,10 @@ export class WebSocketHub {
     const match = await this.mongo.matches.findOne({ _id: matchId });
     if (!match) {
       ws.close(1008, `Unknown matchId: ${matchId}`);
+      return;
+    }
+
+    if (ws.readyState !== WebSocket.OPEN) {
       return;
     }
 
@@ -339,6 +362,7 @@ export class WebSocketHub {
     const client: ClientState = {
       ws,
       matchId,
+      ip: rawIp,
       authUser,
       mode: 'buffering',
       buffer: [],
@@ -346,6 +370,8 @@ export class WebSocketHub {
       isAlive: true,
       liveQueue: Promise.resolve(),
     };
+
+    this.ipConnections.set(rawIp, (this.ipConnections.get(rawIp) ?? 0) + 1);
 
     // (a) Register socket in buffering mode and subscribe BEFORE reading Mongo
     let set = this.matchSockets.get(matchId);
@@ -355,6 +381,10 @@ export class WebSocketHub {
     }
     set.add(client);
 
+    ws.on('message', () => {
+      ws.close(1003, 'Unexpected client message');
+    });
+
     ws.on('pong', () => {
       client.isAlive = true;
       if (client.pongTimer) {
@@ -363,10 +393,21 @@ export class WebSocketHub {
       }
     });
 
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) {
+        return;
+      }
+      cleaned = true;
       if (client.pongTimer) {
         clearTimeout(client.pongTimer);
         client.pongTimer = undefined;
+      }
+      const nextIpCount = (this.ipConnections.get(rawIp) ?? 1) - 1;
+      if (nextIpCount <= 0) {
+        this.ipConnections.delete(rawIp);
+      } else {
+        this.ipConnections.set(rawIp, nextIpCount);
       }
       const matchSet = this.matchSockets.get(matchId);
       if (matchSet) {
@@ -491,6 +532,7 @@ export class WebSocketHub {
       set.clear();
     }
     this.matchSockets.clear();
+    this.ipConnections.clear();
 
     for (const ws of this.wss.clients) {
       ws.terminate();
