@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "rm -f package-lock.json && npm install --no-audit --no-fund",
+  "buildCommand": "npm run build --workspace=@krikbuzz/shared && npm run build --workspace=@krikbuzz/web",
+  "outputDirectory": "apps/web/dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

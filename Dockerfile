@@ -9,7 +9,7 @@ COPY packages/ui/package.json packages/ui/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 
-RUN npm ci --ignore-scripts
+RUN rm -f package-lock.json && npm install --no-audit --no-fund
 
 # Copy source and build in dependency order
 COPY tsconfig.base.json ./
