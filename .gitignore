@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.mongo-cache/
+apps/api/.mongo-cache/
+.vite/
+storybook-static/
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
