@@ -1,0 +1,130 @@
+/* Single-file design tokens for Krikbuzz Live (Simple Retro Black & White — Dark + Light) */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces (ink black) */
+  --bg-base: #09090b;
+  --bg-surface: #121214;
+  --bg-elevated: #1c1c1f;
+  --border-subtle: #64646b;
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Barlow Condensed', 'Inter', monospace, sans-serif;
+  --text-score: clamp(2.25rem, 5vw, 3.25rem);
+  --text-heading: clamp(1.125rem, 2vw, 1.375rem);
+  --text-body: 0.9375rem;
+  --text-caption: 0.75rem;
+
+  /* Text colors (WCAG AA >= 4.5:1 on surfaces) */
+  --text-primary: #fafafa;
+  --text-secondary: #b8b8c0;
+
+  /* Monochrome primary (crisp white) */
+  --primary: #fafafa;
+  --primary-ink: #09090b;
+
+  /* Retro highlight accent (bright silver/white) */
+  --accent: #e4e4e7;
+  --accent-ink: #09090b;
+
+  /* Wicket / alert */
+  --danger: #dc2626;
+  --danger-ink: #ffffff;
+
+  /* Neutral info */
+  --info: #d4d4d8;
+  --info-ink: #09090b;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces (newsprint paper & white) */
+  --bg-base: #f4f4f1;
+  --bg-surface: #ffffff;
+  --bg-elevated: #e8e8e4;
+  --border-subtle: #52525b;
+
+  /* Text colors (ink black, WCAG AA >= 4.5:1) */
+  --text-primary: #09090b;
+  --text-secondary: #3f3f46;
+
+  /* Monochrome primary (solid black) */
+  --primary: #09090b;
+  --primary-ink: #ffffff;
+
+  /* Retro highlight accent (charcoal) */
+  --accent: #27272a;
+  --accent-ink: #ffffff;
+
+  /* Wicket / alert */
+  --danger: #b91c1c;
+  --danger-ink: #ffffff;
+
+  /* Neutral info */
+  --info: #3f3f46;
+  --info-ink: #ffffff;
+}
+
+body {
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes boundaryPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(250, 250, 250, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(250, 250, 250, 0.2);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(250, 250, 250, 0);
+  }
+}
+
+@keyframes wicketAlert {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+.animate-boundary {
+  animation: boundaryPulse 0.7s ease-out;
+}
+
+.animate-wicket {
+  animation: wicketAlert 0.45s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-boundary,
+  .animate-wicket,
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
