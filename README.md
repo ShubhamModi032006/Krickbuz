@@ -215,6 +215,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECIS
 See **[DEPLOY.md](DEPLOY.md)** for full MongoDB Atlas, Upstash Redis, Fly.io (`fly scale count 2`), and Railway deployment instructions.
 
 ## Known Limitations
+- **Simulated `"demo"` match vs. external live cricket feeds**: The app runs a continuous seeded ball simulator (`"demo"`) rather than polling third-party live cricket APIs (e.g., CricAPI / Sportmonks). Free external cricket APIs enforce strict daily request quotas and 30–60s polling delays (insufficient for sub-second ball-by-ball updates), and real fixtures are not live 24/7 for deterministic evaluation. Because all collections, routes, Redis channels, and WebSockets are already keyed by `matchId`, an external feed poller can be plugged into the bus alongside `"demo"` with no schema changes.
 - **Free LLM RPM/TPM quotas**: Groq/Gemini free tiers can rate-limit during bursts; the circuit breaker automatically falls back to deterministic templates and the offline intent router.
 - **Demo match loops continuously**: Match `"demo"` resets after 2 innings + 10s (`round` increments), so predictions are scoped per `round` while the leaderboard accumulates across rounds.
 - **Push notifications**: Require HTTPS (or `localhost`) and user permission; unsupported browsers hide the toggle cleanly.
