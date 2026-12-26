@@ -103,3 +103,118 @@ How we stop the AI from inventing stats:
 - **Changing the theme**: Edit `packages/ui/src/tokens.css` (single file for both `[data-theme='dark']` and `[data-theme='light']` CSS variables, verified by `tokens.contrast.test.ts` for WCAG AA contrast).
 - **UI Gallery**: Start `npm run dev:web` and open `http://localhost:5173/__ui` (dev-only route) to preview primitives and theme toggling.
 - **Adding a component**: Create it in `packages/ui/src/components/`, export it from `packages/ui/src/index.ts`, add a unit + `jest-axe` test in `packages/ui/src/__tests__/`, and wire it via props in `apps/web/src/app/`.
+
+## Architecture Diagram
+
+```mermaid
+flowchart LR
+  Fan["Mobile / Web PWA (React + Vite)"]
+  Proxy["Reverse Proxy / LB (/api & /ws)"]
+  API1["API Instance 1 (Fastify + ws)"]
+  API2["API Instance 2 (Fastify + ws)"]
+  Redis["Redis (Pub/Sub + Leader Lock + Rate Limit)"]
+  Mongo["MongoDB (balls, counters, predictions, chat, users)"]
+  LLM["Groq / Gemini (Circuit Breaker + Fallback)"]
+
+  Fan <-->|"HTTPS + WSS"| Proxy
+  Proxy <--> API1
+  Proxy <--> API2
+  API1 <-->|"match:<id>:*"| Redis
+  API2 <-->|"match:<id>:*"| Redis
+  API1 --> Mongo
+  API2 --> Mongo
+  API1 --> LLM
+```
+
+```text
+[React PWA] <--HTTPS/WSS--> [Proxy] <---> [API-1 (Leader)] <---> [Redis Pub/Sub + Lock]
+                                      \-> [API-2]         <---> [MongoDB]
+                                                           \--> [Groq / Gemini + Fallbacks]
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md), and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
+
+## Requirement-to-Code & Test Matrix
+
+| Req | Feature | Where in Code | Proof / Tests |
+| --- | --- | --- | --- |
+| **M1** | Auth, bcrypt, JWT, fan/admin RBAC | `apps/api/src/routes/auth.ts`, `middleware/auth.ts` | `apps/api/tests/contract.test.ts`, `hardening.test.ts` |
+| **M2** | Sequenced balls, `scoreboard()`, simulator | `packages/shared/src/scoreboard.ts`, `apps/api/src/engine/` | `scoreboard.test.ts`, `simulator.test.ts`, `contract.test.ts` |
+| **M3** | WS `/ws?since=`, gap-free replay, `<1s` fan-out | `apps/api/src/realtime/hub.ts`, `apps/web/src/realtime/useMatchSocket.ts` | `realtime.test.ts`, `useMatchSocket.test.ts`, `scripts/loadtest.ts` |
+| **M4** | Predictions, lock on over start, scoring, leaderboard | `apps/api/src/services/predictions.ts`, `routes/predictions.ts` | `predictions.test.ts` |
+| **M5** | Realtime chat, 5/10s rate limit, 422 moderation | `apps/api/src/routes/chat.ts`, `ai/moderation.ts`, `middleware/rateLimit.ts` | `chat.test.ts`, `ChatPanel.test.tsx` |
+| **M6** | Non-blocking commentary + grounded Ask the Match | `apps/api/src/ai/commentary.ts`, `ai/ask.ts`, `ai/llm.ts` | `commentary.test.ts`, `ask.test.ts`, `AskPanel.test.tsx` |
+| **M7** | Mobile-first UI, skeletons, empty/error, WCAG AA & a11y | `packages/ui/`, `apps/web/src/app/` | `tokens.contrast.test.ts`, `atoms.test.tsx`, `components.test.tsx`, `a11y.test.tsx` |
+| **G1** | Multi-instance WS fan-out + Redis leader election | `apps/api/src/realtime/bus.ts`, `engine/leader.ts` | `realtime.test.ts`, `docker-compose.yml` |
+| **G2** | Idempotent 3-highlight AI innings summary | `apps/api/src/ai/summary.ts`, `routes/summaries.ts` | `summary.test.ts` |
+| **Bonus** | Offline PWA scorecard + cached balls | `apps/web/vite.config.ts`, `src/logic/offlineCache.ts` | `offlineCache.test.tsx` |
+| **Bonus** | Wicket VAPID push notifications + voice Ask | `apps/api/src/services/push.ts`, `routes/push.ts`, `apps/web/public/sw-push.js` | `push.test.ts`, `useAsk` voice support |
+
+## API Reference
+
+| Method & Path | Auth | Description |
+| --- | --- | --- |
+| `GET /api/health` | Public | Liveness check (`{ "status": "ok" }`) |
+| `GET /api/ready` | Public | Readiness check (MongoDB + Redis) |
+| `GET /api/stats` | Public | `{ instanceId, isLeader, wsClients }` |
+| `POST /api/auth/signup` | Public | Register `fan` account -> `{ token, user }` |
+| `POST /api/auth/login` | Public | Login -> `{ token, user }` (rate-limited 10/min) |
+| `GET /api/matches` | Public | Match list including `demo` |
+| `GET /api/matches/:id/balls?since=&round=current` | Public | Ordered balls (`seq > since` or current round) |
+| `GET /api/matches/:id/scoreboard` | Public | Computed `scoreboard()` JSON |
+| `POST /api/matches/:id/simulate` | Admin | Emit `1–60` balls immediately (`401`/`403`/`200`) |
+| `POST /api/matches/:id/predictions` | Auth | Predict over bucket (`0-5`, `6-10`, `11+`) |
+| `GET /api/matches/:id/predictions/open` | Public | Next open over info |
+| `GET /api/matches/:id/predictions/me` | Auth | Caller's current-round predictions |
+| `GET /api/matches/:id/leaderboard` | Optional | Cross-round leaderboard + `me` |
+| `GET /api/matches/:id/chat` | Public | Recent chat messages |
+| `POST /api/matches/:id/chat` | Auth | Send chat (`429` rate limit, `422` moderation) |
+| `POST /api/matches/:id/ask` | Optional | Grounded Q&A (`{ answer, refused, grounding }`) |
+| `GET /api/matches/:id/summaries` | Public | Innings 3-highlight summaries |
+| `GET /api/push/key` | Public | VAPID public key + enabled status |
+| `POST /api/push/subscribe` / `DELETE` | Optional | Register or remove Web Push subscription |
+
+## WebSocket Reference (`/ws?matchId=<id>&since=<seq>`)
+
+| `type` | Payload | Notes |
+| --- | --- | --- |
+| `hello` | `{ type: "hello", matchId, lastSeq }` | Sent once on connect |
+| `resync` | `{ type: "resync", lastSeq }` | Sent if `since > lastSeq`, triggers replay from `0` |
+| `ball` | `{ type: "ball", seq, ... }` | Strictly increasing `seq` |
+| `commentary` | `{ type: "commentary", seq, text, source }` | Async AI/template line attached to `seq` |
+| `leaderboard` | `{ type: "leaderboard", top }` | Top 10 after over scoring (1/s throttled) |
+| `chat` | `{ type: "chat", id, userId, name, text, ts }` | Live fan chat (no `seq`) |
+| `summary` | `{ type: "summary", innings, headline, highlights }` | 3-highlight innings summary |
+
+## Environment Variables
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `MONGO_URI` / `MONGODB_URI` | Prod | `mongodb://localhost:27017/krikbuzz` | MongoDB connection string |
+| `REDIS_URL` | Multi-node | `""` (in-memory) | Redis pub/sub, leader lock, rate limit |
+| `JWT_SECRET` | Prod (>=32 chars) | Dev fallback | HS256 JWT signing key |
+| `CORS_ORIGINS` | Optional | `""` (same-origin) | Comma-separated allowed origins |
+| `WS_MAX_PER_IP` | Optional | `200` | Max concurrent WS sockets per IP |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Recommended | `""` | Seeded admin account on boot |
+| `GROQ_API_KEY` / `GEMINI_API_KEY` | Optional | `""` | LLM providers (fallbacks used if empty) |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional | `""` | Web Push keys (`npm run vapid`) |
+
+## Testing & Verification
+
+- Unit + contract + UI + a11y suites: `npm test`
+- Build, lint, typecheck: `npm run build && npm run lint && npm run typecheck`
+- Live contract smoke test: `npm run smoke -- --url https://<your-app> --admin-email ... --admin-password ...`
+- 50-client WS load & reconnect test (supports `ws://` and `wss://`; across remote machines, rely on the **fan-out spread** metric rather than clock-delta latency):
+  ```powershell
+  npm run loadtest -- --url wss://<your-app> --clients 50 --duration 120
+  ```
+- Offline PWA manual checklist: install the app (or open in Chrome), wait for a few balls to load, switch DevTools/phone to **Offline** (or Airplane mode), reload the match page, verify `OfflineBanner` + cached scoreboard/recent balls render and Chat/Predict/Ask show offline disabled notices, then go back online and verify seamless `since=lastSeq` catch-up.
+
+## Deployment
+
+See **[DEPLOY.md](DEPLOY.md)** for full MongoDB Atlas, Upstash Redis, Fly.io (`fly scale count 2`), and Railway deployment instructions.
+
+## Known Limitations
+- **Free LLM RPM/TPM quotas**: Groq/Gemini free tiers can rate-limit during bursts; the circuit breaker automatically falls back to deterministic templates and the offline intent router.
+- **Demo match loops continuously**: Match `"demo"` resets after 2 innings + 10s (`round` increments), so predictions are scoped per `round` while the leaderboard accumulates across rounds.
+- **Push notifications**: Require HTTPS (or `localhost`) and user permission; unsupported browsers hide the toggle cleanly.
