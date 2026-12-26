@@ -9,6 +9,7 @@ import {
   type LeaderboardEntry,
 } from '../lib/api';
 import { getToken } from '../lib/auth';
+import { readOfflineSnapshot, saveOfflineSnapshot } from '../logic/offlineCache';
 
 export type ConnectionStatus = 'live' | 'reconnecting' | 'offline';
 
@@ -23,6 +24,7 @@ export interface UseMatchSocketResult {
   loading: boolean;
   error: ApiError | null;
   status: ConnectionStatus;
+  offlineUpdatedAt: string | null;
   retry: () => void;
 }
 
@@ -62,6 +64,7 @@ export function useMatchSocket(
   const [balls, setBalls] = useState<Ball[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
+  const [offlineUpdatedAt, setOfflineUpdatedAt] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting'
   );
@@ -98,6 +101,9 @@ export function useMatchSocket(
         rafId = null;
         if (disposed) return;
         const sorted = Array.from(ballsMap.values()).sort((a, b) => a.seq - b.seq);
+        if (sorted.length > 0) {
+          saveOfflineSnapshot(matchId, sorted);
+        }
         setBalls(sorted);
       };
       if (typeof window.requestAnimationFrame === 'function') {
@@ -148,6 +154,7 @@ export function useMatchSocket(
         for (const b of res.balls) {
           applyBall(b);
         }
+        setOfflineUpdatedAt(null);
         scheduleFlush();
         setLoading(false);
         return true;
@@ -157,6 +164,21 @@ export function useMatchSocket(
           err instanceof ApiError
             ? err
             : new ApiError('network', 0, 'LOAD_FAILED', 'Failed to load match balls.');
+        const cached = apiErr.kind === 'not_found' ? null : readOfflineSnapshot(matchId);
+        if (cached && cached.balls.length > 0) {
+          ballsMap.clear();
+          for (const b of cached.balls) {
+            ballsMap.set(b.seq, b);
+            lastSeq = Math.max(lastSeq, b.seq);
+            currentRound = b.round;
+          }
+          setBalls(cached.balls);
+          setOfflineUpdatedAt(cached.updatedAt);
+          setError(null);
+          setStatus('offline');
+          setLoading(false);
+          return false;
+        }
         setError(apiErr);
         setLoading(false);
         return false;
@@ -322,7 +344,15 @@ export function useMatchSocket(
     };
 
     const handleOnline = () => {
-      forceReconnectNow();
+      if (ballsMap.size === 0 || offlineUpdatedAt !== null) {
+        void resetAndBootstrap().then((ok) => {
+          if (ok && !disposed) {
+            connectWs();
+          }
+        });
+      } else {
+        forceReconnectNow();
+      }
     };
 
     const handleOffline = () => {
@@ -361,5 +391,5 @@ export function useMatchSocket(
     };
   }, [matchId, retryTrigger]);
 
-  return { balls, loading, error, status, retry };
+  return { balls, loading, error, status, offlineUpdatedAt, retry };
 }

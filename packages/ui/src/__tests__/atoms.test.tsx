@@ -46,7 +46,7 @@ describe('U2 Atoms & Shared States', () => {
     );
 
     expect(screen.getByText('LIVE')).toBeInTheDocument();
-    expect(screen.getByText(/Last updated: 10:00 AM/i)).toBeInTheDocument();
+    expect(screen.getByText(/Offline - showing last known score from 10:00 AM/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });

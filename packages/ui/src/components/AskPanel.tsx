@@ -13,6 +13,8 @@ export interface UiAskResult {
 
 export interface AskPanelProps {
   loading?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   result?: UiAskResult | null;
   error?: string | null;
   supportsVoice?: boolean;
@@ -32,6 +34,8 @@ const SUGGESTIONS = [
 
 export const AskPanel = memo(function AskPanel({
   loading,
+  disabled,
+  disabledReason,
   result,
   error,
   supportsVoice = false,
@@ -71,12 +75,22 @@ export const AskPanel = memo(function AskPanel({
         )}
       </div>
 
+      {disabled && (
+        <div
+          role="status"
+          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--text-secondary)]"
+        >
+          {disabledReason ?? 'Ask the match is unavailable while offline.'}
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-1.5">
         {SUGGESTIONS.map((s) => (
           <Button
             key={s}
             variant="secondary"
             size="sm"
+            disabled={disabled || loading}
             onClick={() => {
               setQuestion(s);
               onAsk(s);
@@ -97,6 +111,7 @@ export const AskPanel = memo(function AskPanel({
             id="ask-input"
             type="text"
             maxLength={300}
+            disabled={disabled}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask about score, batters, overs..."
@@ -115,7 +130,7 @@ export const AskPanel = memo(function AskPanel({
           )}
           <Button
             type="submit"
-            disabled={loading || question.trim().length === 0}
+            disabled={disabled || loading || question.trim().length === 0}
             className="shrink-0"
           >
             {loading ? 'Asking...' : 'Ask'}

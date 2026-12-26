@@ -4,6 +4,7 @@ import type { SummaryService } from '../ai/summary.js';
 import type { MongoContext } from '../db/mongo.js';
 import { matchBallsChannel, type Bus } from '../realtime/bus.js';
 import type { PredictionService } from '../services/predictions.js';
+import type { PushService } from '../services/push.js';
 import type { LeaderLock } from './leader.js';
 import {
   createInitialSimState,
@@ -27,6 +28,7 @@ export interface MatchRunnerOptions {
   predictionService?: PredictionService;
   commentaryQueue?: CommentaryQueue;
   summaryService?: SummaryService;
+  pushService?: PushService;
   leaderTtlMs?: number;
   leaderRenewMs?: number;
   leaderRetryMs?: number;
@@ -46,6 +48,7 @@ export class MatchRunner {
   private readonly predictionService?: PredictionService;
   private readonly commentaryQueue?: CommentaryQueue;
   private readonly summaryService?: SummaryService;
+  private readonly pushService?: PushService;
   private readonly leaderTtlMs: number;
   private readonly leaderRenewMs: number;
   private readonly leaderRetryMs: number;
@@ -72,6 +75,7 @@ export class MatchRunner {
     this.predictionService = options.predictionService;
     this.commentaryQueue = options.commentaryQueue;
     this.summaryService = options.summaryService;
+    this.pushService = options.pushService;
     this.leaderTtlMs = options.leaderTtlMs ?? 10000;
     this.leaderRenewMs = options.leaderRenewMs ?? 3000;
     this.leaderRetryMs = options.leaderRetryMs ?? 5000;
@@ -303,8 +307,11 @@ export class MatchRunner {
           listener(ball);
         }
 
-        // Non-blocking commentary generation AFTER ball is stored and published
+        // Non-blocking commentary & wicket push notifications AFTER ball is stored and published
         this.commentaryQueue?.enqueue(ball);
+        if (ball.wicket && this.pushService) {
+          void this.pushService.notifyWicket(ball).catch(() => undefined);
+        }
 
         if (this.predictionService) {
           await this.predictionService.lockOverIfNeeded(

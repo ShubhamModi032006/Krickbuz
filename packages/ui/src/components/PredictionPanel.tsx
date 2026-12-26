@@ -30,6 +30,8 @@ export interface PredictionPanelProps {
   isLoggedIn: boolean;
   loading?: boolean;
   submitting?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   errorMsg?: string | null;
   onSubmit: (bucket: PredictionBucket) => void;
   loginCta?: ReactNode;
@@ -49,6 +51,8 @@ export function PredictionPanel({
   isLoggedIn,
   loading,
   submitting,
+  disabled,
+  disabledReason,
   errorMsg,
   onSubmit,
   loginCta,
@@ -107,7 +111,14 @@ export function PredictionPanel({
               </p>
             )}
 
-            {!isLoggedIn ? (
+            {disabled ? (
+              <div
+                role="status"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--text-secondary)]"
+              >
+                {disabledReason ?? 'Predictions are unavailable while offline.'}
+              </div>
+            ) : !isLoggedIn ? (
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-sm flex items-center justify-between gap-2">
                 <span>Log in to predict over runs and earn points.</span>
                 {loginCta}

@@ -21,6 +21,8 @@ export interface ChatPanelProps {
   loading?: boolean;
   loadError?: string | null;
   sending?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   cooldownSec?: number;
   inlineError?: string | null;
   onRetryLoad?: () => void;
@@ -35,6 +37,8 @@ export const ChatPanel = memo(function ChatPanel({
   loading,
   loadError,
   sending,
+  disabled,
+  disabledReason,
   cooldownSec = 0,
   inlineError,
   onRetryLoad,
@@ -149,7 +153,14 @@ export const ChatPanel = memo(function ChatPanel({
         )}
       </div>
 
-      {!isLoggedIn ? (
+      {disabled ? (
+        <div
+          role="status"
+          className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs sm:text-sm text-[var(--text-secondary)]"
+        >
+          {disabledReason ?? 'Fan chat is unavailable while offline.'}
+        </div>
+      ) : !isLoggedIn ? (
         <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs sm:text-sm flex items-center justify-between gap-2">
           <span>Log in to join the fan chat.</span>
           {loginCta}

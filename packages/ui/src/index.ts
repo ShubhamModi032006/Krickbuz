@@ -24,6 +24,7 @@ export * from './atoms/AppShell';
 export * from './atoms/EmptyState';
 export * from './atoms/ErrorState';
 export * from './atoms/Skeletons';
+export * from './atoms/WicketNotifyToggle';
 export * from './components/ScoreHeader';
 export * from './components/BatterCard';
 export * from './components/BowlerCard';

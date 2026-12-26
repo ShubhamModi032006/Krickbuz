@@ -90,6 +90,19 @@ export interface SummaryDoc {
   createdAt: Date;
 }
 
+export interface PushSubscriptionDoc {
+  _id?: ObjectId;
+  matchId: string;
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  userId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface MongoContext {
   client: MongoClient;
   db: Db;
@@ -101,6 +114,7 @@ export interface MongoContext {
   chat: Collection<ChatDoc>;
   moderationLog: Collection<ModerationLogDoc>;
   summaries: Collection<SummaryDoc>;
+  pushSubscriptions: Collection<PushSubscriptionDoc>;
 }
 
 export async function connectMongo(uri: string): Promise<MongoContext> {
@@ -119,6 +133,7 @@ export async function connectMongo(uri: string): Promise<MongoContext> {
     chat: db.collection<ChatDoc>('chat'),
     moderationLog: db.collection<ModerationLogDoc>('moderation_log'),
     summaries: db.collection<SummaryDoc>('summaries'),
+    pushSubscriptions: db.collection<PushSubscriptionDoc>('push_subscriptions'),
   };
 
   await ensureIndexes(ctx);
@@ -139,6 +154,8 @@ export async function ensureIndexes(ctx: MongoContext): Promise<void> {
     ctx.chat.createIndex({ matchId: 1, ts: 1 }),
     ctx.moderationLog.createIndex({ matchId: 1, createdAt: -1 }),
     ctx.summaries.createIndex({ matchId: 1, round: 1, innings: 1 }, { unique: true }),
+    ctx.pushSubscriptions.createIndex({ endpoint: 1 }, { unique: true }),
+    ctx.pushSubscriptions.createIndex({ matchId: 1 }),
   ]);
 }
 

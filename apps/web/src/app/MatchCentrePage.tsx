@@ -25,9 +25,18 @@ import {
   TabsTrigger,
   toast,
   Toggle,
+  WicketNotifyToggle,
 } from '@krikbuzz/ui';
 import { api, type ChatMessage, type InningsSummary, type LeaderboardEntry } from '../lib/api';
-import { useAsk, useAuth, useChat, useLeaderboard, usePredictions } from '../logic/hooks';
+import {
+  useAsk,
+  useAuth,
+  useChat,
+  useLeaderboard,
+  useOnlineStatus,
+  usePredictions,
+} from '../logic/hooks';
+import { useWicketPush } from '../logic/useWicketPush';
 import { useMatchSocket } from '../realtime/useMatchSocket';
 import { AppLayout } from './AppLayout';
 
@@ -91,11 +100,13 @@ export function MatchCentrePage() {
     });
   }, []);
 
-  const { balls, loading, error, status, retry } = useMatchSocket(matchId, {
+  const { balls, loading, error, status, offlineUpdatedAt, retry } = useMatchSocket(matchId, {
     onLeaderboard: handleLeaderboard,
     onChat: handleChat,
     onSummary: handleSummary,
   });
+  const isOnline = useOnlineStatus();
+  const pushVm = useWicketPush(matchId);
 
   useEffect(() => {
     void api
@@ -195,7 +206,7 @@ export function MatchCentrePage() {
   }
 
   return (
-    <AppLayout connectionStatus={status} lastUpdated={sb.lastBall?.ts ?? null}>
+    <AppLayout connectionStatus={status} lastUpdated={offlineUpdatedAt ?? sb.lastBall?.ts ?? null}>
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </div>
@@ -214,7 +225,16 @@ export function MatchCentrePage() {
               loading={loading}
               collapsed={collapsedHeader}
             />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <WicketNotifyToggle
+                enabled={pushVm.enabled}
+                supported={pushVm.supported}
+                serverEnabled={pushVm.serverEnabled}
+                permission={pushVm.permission}
+                loading={pushVm.loading}
+                error={pushVm.error}
+                onToggle={() => void pushVm.toggle()}
+              />
               <Toggle
                 pressed={announceEveryBall}
                 onPressedChange={setAnnounceEveryBall}
@@ -244,6 +264,8 @@ export function MatchCentrePage() {
                 isLoggedIn={Boolean(auth.user)}
                 loading={predVm.loading}
                 submitting={predVm.submitting}
+                disabled={!isOnline}
+                disabledReason="Predictions are unavailable while offline."
                 errorMsg={predVm.errorMsg}
                 onSubmit={(b) => void predVm.submit(b)}
                 loginCta={loginCta}
@@ -269,6 +291,8 @@ export function MatchCentrePage() {
                 loading={chatVm.loading}
                 loadError={chatVm.loadError}
                 sending={chatVm.sending}
+                disabled={!isOnline}
+                disabledReason="Fan chat is unavailable while offline."
                 cooldownSec={chatVm.cooldownSec}
                 inlineError={chatVm.inlineError}
                 onRetryLoad={() => void chatVm.reload()}
@@ -316,6 +340,8 @@ export function MatchCentrePage() {
               <div className="overflow-y-auto pb-4">
                 <AskPanel
                   loading={askVm.loading}
+                  disabled={!isOnline}
+                  disabledReason="Ask the match is unavailable while offline."
                   result={askVm.result}
                   error={askVm.error}
                   supportsVoice={askVm.supportsVoice}
@@ -336,7 +362,16 @@ export function MatchCentrePage() {
           {/* Left column: Scorecard + Batters/Bowlers + Lazy Charts */}
           <div className="md:col-span-12 lg:col-span-4 space-y-3">
             <ScoreHeader teams={teams} scoreboard={sb} round={currentRound} loading={loading} />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <WicketNotifyToggle
+                enabled={pushVm.enabled}
+                supported={pushVm.supported}
+                serverEnabled={pushVm.serverEnabled}
+                permission={pushVm.permission}
+                loading={pushVm.loading}
+                error={pushVm.error}
+                onToggle={() => void pushVm.toggle()}
+              />
               <Toggle
                 pressed={announceEveryBall}
                 onPressedChange={setAnnounceEveryBall}
@@ -381,6 +416,8 @@ export function MatchCentrePage() {
                   isLoggedIn={Boolean(auth.user)}
                   loading={predVm.loading}
                   submitting={predVm.submitting}
+                  disabled={!isOnline}
+                  disabledReason="Predictions are unavailable while offline."
                   errorMsg={predVm.errorMsg}
                   onSubmit={(b) => void predVm.submit(b)}
                   loginCta={loginCta}
@@ -406,6 +443,8 @@ export function MatchCentrePage() {
                   loading={chatVm.loading}
                   loadError={chatVm.loadError}
                   sending={chatVm.sending}
+                  disabled={!isOnline}
+                  disabledReason="Fan chat is unavailable while offline."
                   cooldownSec={chatVm.cooldownSec}
                   inlineError={chatVm.inlineError}
                   onRetryLoad={() => void chatVm.reload()}
@@ -417,6 +456,8 @@ export function MatchCentrePage() {
               <TabsContent value="ask">
                 <AskPanel
                   loading={askVm.loading}
+                  disabled={!isOnline}
+                  disabledReason="Ask the match is unavailable while offline."
                   result={askVm.result}
                   error={askVm.error}
                   supportsVoice={askVm.supportsVoice}
