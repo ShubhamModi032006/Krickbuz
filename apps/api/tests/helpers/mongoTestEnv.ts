@@ -14,7 +14,12 @@ export async function setupTestMongo(
   let memServer: MongoMemoryServer | undefined;
   let uri = process.env.MONGO_URI;
 
-  if (!uri) {
+  if (uri) {
+    const parsed = new URL(uri);
+    const baseDb = parsed.pathname.replace(/^\//, '') || 'krikbuzz_test';
+    parsed.pathname = `/${baseDb}_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+    uri = parsed.toString();
+  } else {
     const downloadDir = path.resolve(process.cwd(), '.mongo-cache');
     memServer = await MongoMemoryServer.create({
       binary: {
@@ -35,6 +40,9 @@ export async function setupTestMongo(
   return {
     mongo,
     cleanup: async () => {
+      if (!memServer) {
+        await mongo.db.dropDatabase().catch(() => undefined);
+      }
       await mongo.client.close();
       if (memServer) {
         await memServer.stop();
